@@ -181,8 +181,8 @@ def _select_exporter(ctx, context, blender_objects, mesh_objects, has_materials)
     assemblies_requested = _assembly_export_requested(ctx, mesh_objects)
     has_mixed_slots = has_stashed_mixed_filaments()
 
-    # Per-vertex colors only exist in spec-compliant output, so they override the mode.
-    if ctx.options.export_vertex_colors:
+    # Per-vertex colors only exist in spec-compliant output. Paint mode ignores them.
+    if ctx.options.export_vertex_colors and mode != "PAINT":
         mode = ctx.options.use_orca_format = "STANDARD"
 
     # --- Explicit PAINT mode ---
@@ -530,8 +530,8 @@ class Export3MF(bpy.types.Operator, bpy_extras.io_utils.ExportHelper):
     export_vertex_colors: bpy.props.BoolProperty(
         name="Vertex Colors",
         description="Export the active color attribute as per-vertex colors (3MF Materials "
-        "extension). Writes standard 3MF, overriding the material export mode. "
-        "Slicers may ignore these colors or flatten them",
+        "extension), alongside materials. Writes standard 3MF, and is not available "
+        "with Paint Segmentation. Slicers may ignore these colors",
         default=False,
     )
 
@@ -652,15 +652,15 @@ class Export3MF(bpy.types.Operator, bpy_extras.io_utils.ExportHelper):
         header.label(text="Multi-Color Printing", icon="COLORSET_01_VEC")
         if body:
             body.use_property_split = False
-            mode_row = body.row()
-            mode_row.enabled = not self.export_vertex_colors
-            mode_row.prop(self, "use_orca_format")
-            body.prop(self, "export_vertex_colors")
-            if self.export_vertex_colors:
+            body.prop(self, "use_orca_format")
+            colors_row = body.row()
+            colors_row.enabled = self.use_orca_format != "PAINT"
+            colors_row.prop(self, "export_vertex_colors")
+            if self.export_vertex_colors and self.use_orca_format != "PAINT":
                 tip = body.column(align=True)
                 tip.scale_y = 0.7
-                tip.label(text="Standard 3MF with per-vertex colors.", icon="INFO")
-                tip.label(text="Objects without colors use their materials.")
+                tip.label(text="Standard 3MF: materials plus vertex colors.", icon="INFO")
+                tip.label(text="Slicers may ignore vertex colors.")
             elif self.use_orca_format == "PAINT":
                 body.prop(self, "mmu_slicer_format", text="Slicer")
                 body.prop(self, "slicer_profile", text="Profile")

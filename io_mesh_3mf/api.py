@@ -1008,7 +1008,8 @@ def export_3mf(
         when those settings are ignored.
     :param use_components: Use component instances for linked duplicates.
     :param export_vertex_colors: Write the active color attribute as per-vertex
-        colors.  Always uses the spec-compliant StandardExporter.
+        colors, alongside materials.  Uses the spec-compliant StandardExporter;
+        ignored when *use_orca_format* is ``"PAINT"``.
     :param flatten_hierarchy: When *True*, child meshes parented to an Empty
         are written directly as top-level build items with their combined
         world transform instead of wrapped in a component container.  Some
@@ -1271,7 +1272,7 @@ def export_3mf(
     try:  # must keep _pw.finish() in finally
         try:
             has_mixed_slots = has_stashed_mixed_filaments()
-            if export_vertex_colors:
+            if export_vertex_colors and use_orca_format != "PAINT":
                 # Per-vertex colors only exist in spec-compliant output.
                 use_orca_format = ctx.options.use_orca_format = "STANDARD"
             if use_orca_format == "PAINT":

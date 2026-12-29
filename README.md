@@ -130,8 +130,9 @@ Use **Standard 3MF** when you need a clean spec-compliant file for general tools
 Use **Auto** or **Paint Segmentation** when targeting slicers with object/face colors or painted filament regions.
 
 Tick **Vertex Colors** to export each mesh's active color attribute as per-vertex colors (3MF Materials extension).
-This always writes standard 3MF, and objects without a color attribute keep their materials. Slicers may ignore or
-flatten these colors, so use paint segmentation for multi-material printing.
+This writes standard 3MF and works with **Auto** and **Standard 3MF**, not Paint Segmentation. Materials and vertex colors
+are both stored: a triangle with a material references the pair through `m:multiproperties`. Viewers normally draw opaque
+vertex colors over the material or texture, and slicers may ignore them.
 
 That includes both workflows the add-on supports:
 

@@ -43,7 +43,7 @@ from .components import collect_mesh_objects, detect_linked_duplicates, should_u
 from .geometry import (
     write_vertices, write_triangles, write_passthrough_triangles,
     write_metadata, get_raw_geometry, clear_raw_geometry, get_triangle_metadata,
-    get_vertex_color_data,
+    get_vertex_color_data, VertexColorLayer,
 )
 from .materials import (
     write_materials,
@@ -751,7 +751,7 @@ class StandardExporter(BaseExporter):
         The group is inserted before *object_element*, since resources must be
         defined before they are referenced.
 
-        :return: ``(colorgroup_id, indices)``, or ``None`` if not applicable.
+        :return: A :class:`VertexColorLayer`, or ``None`` if not applicable.
         """
         ctx = self.ctx
         if not ctx.options.export_vertex_colors:
@@ -762,9 +762,12 @@ class StandardExporter(BaseExporter):
         hex_colors, indices = data
 
         ctx.extension_manager.activate(MATERIALS_EXTENSION.namespace)
-        group_id = ctx.next_resource_id
-        ctx.next_resource_id += 1
 
+        def allocate_id():
+            ctx.next_resource_id += 1
+            return ctx.next_resource_id - 1
+
+        group_id = allocate_id()
         namespace = MATERIALS_EXTENSION.namespace
         group = xml.etree.ElementTree.Element(
             f"{{{namespace}}}colorgroup", {"id": str(group_id)}
@@ -777,7 +780,7 @@ class StandardExporter(BaseExporter):
 
         object_element.attrib[self.attr("pid")] = str(group_id)
         object_element.attrib[self.attr("pindex")] = "0"
-        return group_id, indices
+        return VertexColorLayer(group_id, indices, resources_element, object_element, allocate_id)
 
     def write_object_resource(
         self,
@@ -920,7 +923,7 @@ class StandardExporter(BaseExporter):
 
             most_common_material_list_index = 0
 
-            vertex_color_group = self._write_vertex_colorgroup(
+            vertex_color_layer = self._write_vertex_colorgroup(
                 resources_element, mesh_object_element, mesh
             )
 
@@ -937,7 +940,7 @@ class StandardExporter(BaseExporter):
             passthrough_pid = original_mesh_data.get("3mf_passthrough_pid")
             use_passthrough = False
 
-            if passthrough_pid and ctx.passthrough_id_remap and not vertex_color_group:
+            if passthrough_pid and ctx.passthrough_id_remap and not vertex_color_layer:
                 id_remap = ctx.passthrough_id_remap
                 remapped_pid = id_remap.get(passthrough_pid, passthrough_pid)
                 object_element.attrib[self.attr("pid")] = str(remapped_pid)
@@ -945,7 +948,7 @@ class StandardExporter(BaseExporter):
                 use_passthrough = True
                 debug(f"  Using passthrough multiproperties pid={passthrough_pid} -> {remapped_pid}")
 
-            if not use_passthrough and not vertex_color_group:
+            if not use_passthrough and not vertex_color_layer:
                 # Check if this object has any textured materials
                 has_textured_material = False
                 if ctx.texture_groups:
@@ -1079,7 +1082,7 @@ class StandardExporter(BaseExporter):
                     support_strings=support_strings,
                     triangle_attributes=triangle_attributes,
                     triangle_attribute_face_count=triangle_attribute_face_count,
-                    vertex_color_group=vertex_color_group,
+                    vertex_color_layer=vertex_color_layer,
                 )
                 timing_debug(f"write_triangles caller overhead '{object_name}'", (time.perf_counter() - _t_tris) * 1000)
 
@@ -1271,7 +1274,7 @@ class StandardExporter(BaseExporter):
 
             most_common_material_list_index = 0
 
-            vertex_color_group = self._write_vertex_colorgroup(
+            vertex_color_layer = self._write_vertex_colorgroup(
                 resources_element, object_element, mesh
             )
 
@@ -1285,7 +1288,7 @@ class StandardExporter(BaseExporter):
                         has_textured_material = True
                         break
 
-            if vertex_color_group:
+            if vertex_color_layer:
                 pass  # Object already points at its colorgroup.
             elif (
                 ctx.options.use_orca_format == "AUTO"
@@ -1357,7 +1360,7 @@ class StandardExporter(BaseExporter):
                 else None,
                 triangle_attributes=triangle_attributes,
                 triangle_attribute_face_count=triangle_attribute_face_count,
-                vertex_color_group=vertex_color_group,
+                vertex_color_layer=vertex_color_layer,
             )
 
         eval_object.to_mesh_clear()

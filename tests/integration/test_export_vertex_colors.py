@@ -75,17 +75,69 @@ class VertexColorExportTests(Blender3mfTestCase):
         root = self.export(use_orca_format="STANDARD")
         self.assertEqual(root.findall("c:resources/m:colorgroup", NS), [])
 
-    def test_overrides_paint_mode(self):
-        cube = self.add_cube("POINT")
-        self.assert_corner_colors(self.export(export_vertex_colors=True, use_orca_format="PAINT"), cube)
+    def test_ignored_in_paint_mode(self):
+        self.add_cube("POINT")
+        result = export_3mf(
+            str(self.temp_file), export_vertex_colors=True, use_orca_format="PAINT", thumbnail_mode="NONE"
+        )
+        self.assertEqual(result.status, "FINISHED")
+        with zipfile.ZipFile(self.temp_file) as archive:
+            models = [archive.read(n) for n in archive.namelist() if n.endswith(".model")]
+        self.assertNotIn(b"#FF0000FF", b"".join(models))
 
-    def test_object_without_colors_keeps_material(self):
-        cube = self.add_cube()
+    def resources(self, root):
+        return {r.get("id"): r for r in root.find("c:resources", NS)}
+
+    def test_materials_and_vertex_colors_are_both_stored(self):
+        cube = self.add_cube("CORNER")
         cube.data.materials.append(self.create_red_material())
+        cube.data.materials.append(self.create_blue_material())
+        cube.data.polygons[0].material_index = 1
         root = self.export(export_vertex_colors=True)
-        self.assertEqual(root.findall("c:resources/m:colorgroup", NS), [])
-        group = root.find("c:resources/c:basematerials", NS)
-        self.assertEqual(self.mesh_objects(root)[0].get("pid"), group.get("id"))
+
+        resources = self.resources(root)
+        materials = root.find("c:resources/c:basematerials", NS)
+        names = [base.get("name") for base in materials]
+        attribute = cube.data.color_attributes.active_color
+        cube.data.calc_loop_triangles()
+        triangles = self.mesh_objects(root)[0].findall(".//c:triangle", NS)
+        self.assertEqual(len(triangles), len(cube.data.loop_triangles))
+
+        for source, written in zip(cube.data.loop_triangles, triangles):
+            layers = resources[written.get("pid")]
+            material_id, colors_id = layers.get("pids").split()
+            self.assertEqual(material_id, materials.get("id"))
+            multis = layers.findall("m:multi", NS)
+            for loop, key in zip(source.loops, ("p1", "p2", "p3")):
+                material, color = map(int, multis[int(written.get(key))].get("pindices").split())
+                self.assertEqual(names[material], cube.data.materials[source.material_index].name)
+                expected = "#%02X%02X%02X%02X" % tuple(
+                    round(channel * 255) for channel in attribute.data[loop].color_srgb
+                )
+                self.assertEqual(resources[colors_id][color].get("color"), expected)
+
+    def test_textured_material_keeps_texture_coordinates(self):
+        cube = self.add_cube("POINT")
+        material = self.create_red_material()
+        image = bpy.data.images.new("checker", 4, 4)
+        image.pack()
+        node = material.node_tree.nodes.new("ShaderNodeTexImage")
+        node.image = image
+        material.node_tree.links.new(
+            node.outputs["Color"], material.node_tree.nodes["Principled BSDF"].inputs["Base Color"]
+        )
+        cube.data.materials.append(material)
+        root = self.export(export_vertex_colors=True)
+
+        resources = self.resources(root)
+        for triangle in self.mesh_objects(root)[0].findall(".//c:triangle", NS):
+            layers = resources[triangle.get("pid")]
+            tags = [resources[i].tag.split("}")[1] for i in layers.get("pids").split()]
+            self.assertEqual(tags, ["texture2dgroup", "colorgroup"])
+
+    def test_faces_without_material_use_colorgroup(self):
+        cube = self.add_cube("POINT")
+        self.assert_corner_colors(self.export(export_vertex_colors=True), cube)
 
     def test_linked_duplicates_share_colorgroup(self):
         cube = self.add_cube("POINT")

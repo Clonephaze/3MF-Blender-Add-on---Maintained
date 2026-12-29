@@ -33,6 +33,7 @@ from typing import Optional, Dict, List
 import bpy
 
 from ..common.constants import MODEL_NAMESPACE
+from ..common.extensions import MATERIALS_EXTENSION
 
 # ---------------------------------------------------------------------------
 # Raw geometry side-cache
@@ -274,6 +275,62 @@ def get_vertex_color_data(mesh: bpy.types.Mesh):
     return hex_colors, inverse.reshape(n_tris, 3)
 
 
+class VertexColorLayer:
+    """
+    Adds a mesh's vertex colors to its triangles without replacing their materials.
+
+    A triangle with a material or texture points at an ``<m:multiproperties>`` whose
+    first layer is that property group and whose second is the colorgroup, so both
+    are stored. A triangle without one points at the colorgroup directly.
+    """
+
+    def __init__(self, group_id, indices, resources_element, object_element, allocate_id):
+        self.group_id = group_id
+        self._indices = indices.tolist()
+        self._resources_element = resources_element
+        self._object_element = object_element
+        self._allocate_id = allocate_id
+        self._multiproperties = {}  # base pid -> (id, element, {index pair: multi index})
+
+    def triangle_attributes(self, tri_idx: int, base) -> str:
+        """
+        Build the ``pid``/``p1``/``p2``/``p3`` attributes of one triangle.
+
+        :param tri_idx: Index of the loop triangle.
+        :param base: ``(pid, (index1, index2, index3))`` of its material or texture, or ``None``.
+        """
+        if base is None:
+            pid, indices = self.group_id, self._indices[tri_idx]
+        else:
+            base_pid, base_indices = base
+            pid, element, pairs = self._multiproperties_for(base_pid)
+            indices = []
+            for pair in zip(base_indices, self._indices[tri_idx]):
+                if pair not in pairs:
+                    pairs[pair] = len(pairs)
+                    xml.etree.ElementTree.SubElement(
+                        element,
+                        f"{{{MATERIALS_EXTENSION.namespace}}}multi",
+                        {"pindices": f"{pair[0]} {pair[1]}"},
+                    )
+                indices.append(pairs[pair])
+        return f' pid="{pid}" p1="{indices[0]}" p2="{indices[1]}" p3="{indices[2]}"'
+
+    def _multiproperties_for(self, base_pid):
+        """Return the multiproperties layering the colorgroup over *base_pid*."""
+        if base_pid not in self._multiproperties:
+            resource_id = self._allocate_id()
+            element = xml.etree.ElementTree.Element(
+                f"{{{MATERIALS_EXTENSION.namespace}}}multiproperties",
+                {"id": str(resource_id), "pids": f"{base_pid} {self.group_id}"},
+            )
+            # Resources must be defined before the object that references them.
+            position = list(self._resources_element).index(self._object_element)
+            self._resources_element.insert(position, element)
+            self._multiproperties[base_pid] = (resource_id, element, {})
+        return self._multiproperties[base_pid]
+
+
 def write_triangles(
     mesh_element: xml.etree.ElementTree.Element,
     triangles: List[bpy.types.MeshLoopTriangle],
@@ -292,7 +349,7 @@ def write_triangles(
     support_strings: Optional[Dict[int, str]] = None,
     triangle_attributes: Optional[Dict[int, Dict[str, str]]] = None,
     triangle_attribute_face_count: Optional[int] = None,
-    vertex_color_group: Optional[tuple] = None,
+    vertex_color_layer: Optional[VertexColorLayer] = None,
 ) -> None:
     """
     Writes triangle geometry into the specified mesh element.
@@ -316,8 +373,7 @@ def write_triangles(
     :param segmentation_strings: Dict of face_index -> segmentation hash string (for PAINT mode).
     :param seam_strings: Dict of face_index -> seam segmentation hash string.
     :param support_strings: Dict of face_index -> support segmentation hash string.
-    :param vertex_color_group: ``(colorgroup_id, indices)`` to write per-vertex colors,
-        which replaces all material, texture and paint data.
+    :param vertex_color_layer: Adds per-vertex colors alongside each triangle's material.
     """
     debug(
         f"[write_triangles] mode={use_orca_format}, slicer={mmu_slicer_format},",
@@ -341,20 +397,6 @@ def write_triangles(
     seg_strings_written = 0
 
     if n_tris == 0:
-        return
-
-    if vertex_color_group is not None:
-        group_id, indices = vertex_color_group
-        verts = np.empty(n_tris * 3, dtype=np.int32)
-        triangles.foreach_get("vertices", verts)
-        rows = np.hstack((verts.reshape(n_tris, 3), indices)).tolist()
-        parts = ["<triangles>"]
-        parts.extend(
-            f'<triangle v1="{a}" v2="{b}" v3="{c}" pid="{group_id}" p1="{i}" p2="{j}" p3="{k}"/>'
-            for a, b, c, i, j, k in rows
-        )
-        parts.append("</triangles>")
-        _raw_geometry_cache.setdefault(id(mesh_element), {})["triangles"] = "".join(parts)
         return
 
     if (
@@ -527,11 +569,15 @@ def write_triangles(
             # --- Standard material path (pre-computed slot fragments) ---
             mat_slot_idx = mat_indices_list[tri_idx]
             extra = ""
+            base_layer = None
             if mat_slot_idx < n_slots:
                 frag = slot_frags[mat_slot_idx]
                 if frag is not None:
                     if isinstance(frag, str):
                         extra = frag
+                        attrs = slot_attribs[mat_slot_idx]
+                        if pid_name in attrs:
+                            base_layer = (attrs[pid_name], (attrs[p1_name],) * 3)
                     else:
                         # Texture UV path — frag is the group_data dict
                         loop0 = uv_loops_list[base]
@@ -545,6 +591,10 @@ def write_triangles(
                         i2 = get_or_create_tex2coord(frag, float(uv2[0]), float(uv2[1]))
                         i3 = get_or_create_tex2coord(frag, float(uv3[0]), float(uv3[1]))
                         extra = f' pid="{gid}" p1="{i1}" p2="{i2}" p3="{i3}"'
+                        base_layer = (gid, (i1, i2, i3))
+
+            if vertex_color_layer:
+                extra = vertex_color_layer.triangle_attributes(tri_idx, base_layer)
 
             seam = seam_strings.get(tri_idx) if seam_strings else None
             sup = support_strings.get(tri_idx) if support_strings else None
