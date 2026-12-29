@@ -652,10 +652,10 @@ class Export3MF(bpy.types.Operator, bpy_extras.io_utils.ExportHelper):
         header.label(text="Multi-Color Printing", icon="COLORSET_01_VEC")
         if body:
             body.use_property_split = False
-            body.prop(self, "export_vertex_colors")
             mode_row = body.row()
             mode_row.enabled = not self.export_vertex_colors
             mode_row.prop(self, "use_orca_format")
+            body.prop(self, "export_vertex_colors")
             if self.export_vertex_colors:
                 tip = body.column(align=True)
                 tip.scale_y = 0.7
