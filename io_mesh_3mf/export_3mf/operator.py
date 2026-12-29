@@ -181,6 +181,10 @@ def _select_exporter(ctx, context, blender_objects, mesh_objects, has_materials)
     assemblies_requested = _assembly_export_requested(ctx, mesh_objects)
     has_mixed_slots = has_stashed_mixed_filaments()
 
+    # Per-vertex colors only exist in spec-compliant output, so they override the mode.
+    if ctx.options.export_vertex_colors:
+        mode = ctx.options.use_orca_format = "STANDARD"
+
     # --- Explicit PAINT mode ---
     if mode == "PAINT":
         if slicer == "ORCA":
@@ -324,6 +328,7 @@ class EXPORT_OT_threemf_preset(AddPresetBase, bpy.types.Operator):
         "op.compression_level",
         "op.use_orca_format",
         "op.use_components",
+        "op.export_vertex_colors",
         "op.mmu_slicer_format",
         "op.slicer_profile",
         "op.subdivision_depth",
@@ -522,6 +527,14 @@ class Export3MF(bpy.types.Operator, bpy_extras.io_utils.ExportHelper):
         default=False,
     )
 
+    export_vertex_colors: bpy.props.BoolProperty(
+        name="Vertex Colors",
+        description="Export the active color attribute as per-vertex colors (3MF Materials "
+        "extension). Writes standard 3MF, overriding the material export mode. "
+        "Slicers may ignore these colors or flatten them",
+        default=False,
+    )
+
     mmu_slicer_format: bpy.props.EnumProperty(
         name="Slicer Format",
         description="Target slicer format for multi-material export",
@@ -639,8 +652,16 @@ class Export3MF(bpy.types.Operator, bpy_extras.io_utils.ExportHelper):
         header.label(text="Multi-Color Printing", icon="COLORSET_01_VEC")
         if body:
             body.use_property_split = False
-            body.prop(self, "use_orca_format")
-            if self.use_orca_format == "PAINT":
+            body.prop(self, "export_vertex_colors")
+            mode_row = body.row()
+            mode_row.enabled = not self.export_vertex_colors
+            mode_row.prop(self, "use_orca_format")
+            if self.export_vertex_colors:
+                tip = body.column(align=True)
+                tip.scale_y = 0.7
+                tip.label(text="Standard 3MF with per-vertex colors.", icon="INFO")
+                tip.label(text="Objects without colors use their materials.")
+            elif self.use_orca_format == "PAINT":
                 body.prop(self, "mmu_slicer_format", text="Slicer")
                 body.prop(self, "slicer_profile", text="Profile")
                 body.prop(self, "subdivision_depth")
@@ -733,6 +754,7 @@ class Export3MF(bpy.types.Operator, bpy_extras.io_utils.ExportHelper):
             compression_level=self.compression_level,
             use_orca_format=self.use_orca_format,
             use_components=self.use_components,
+            export_vertex_colors=self.export_vertex_colors,
             flatten_hierarchy=self.flatten_hierarchy,
             mmu_slicer_format=self.mmu_slicer_format,
             subdivision_depth=self.subdivision_depth,

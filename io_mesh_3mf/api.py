@@ -960,6 +960,7 @@ def export_3mf(
     compression_level: int = 3,
     use_orca_format: str = "AUTO",
     use_components: bool = True,
+    export_vertex_colors: bool = False,
     flatten_hierarchy: bool = False,
     mmu_slicer_format: str = "ORCA",
     subdivision_depth: int = 7,
@@ -1006,6 +1007,8 @@ def export_3mf(
         select Orca in ``AUTO``; explicit Standard and Prusa exports warn
         when those settings are ignored.
     :param use_components: Use component instances for linked duplicates.
+    :param export_vertex_colors: Write the active color attribute as per-vertex
+        colors.  Always uses the spec-compliant StandardExporter.
     :param flatten_hierarchy: When *True*, child meshes parented to an Empty
         are written directly as top-level build items with their combined
         world transform instead of wrapped in a component container.  Some
@@ -1141,6 +1144,7 @@ def export_3mf(
         compression_level=compression_level,
         use_orca_format=use_orca_format,
         use_components=use_components,
+        export_vertex_colors=export_vertex_colors,
         flatten_hierarchy=flatten_hierarchy,
         mmu_slicer_format=mmu_slicer_format,
         subdivision_depth=subdivision_depth,
@@ -1267,6 +1271,9 @@ def export_3mf(
     try:  # must keep _pw.finish() in finally
         try:
             has_mixed_slots = has_stashed_mixed_filaments()
+            if export_vertex_colors:
+                # Per-vertex colors only exist in spec-compliant output.
+                use_orca_format = ctx.options.use_orca_format = "STANDARD"
             if use_orca_format == "PAINT":
                 if mmu_slicer_format == "ORCA":
                     exporter = OrcaExporter(ctx)

@@ -245,6 +245,35 @@ def write_vertices(
     timing_debug(f"write_vertices TOTAL ({n} verts)", (_t3 - _t0) * 1000)
 
 
+def get_vertex_color_data(mesh: bpy.types.Mesh):
+    """
+    Collect the per-corner colors of the mesh's active color attribute.
+
+    :param mesh: A mesh with loop triangles already calculated.
+    :return: ``(hex_colors, indices)``, where ``hex_colors`` lists the unique sRGB
+        colors and ``indices`` is an (n_triangles, 3) array into that list.
+        ``None`` if the mesh has no color attribute.
+    """
+    attributes = mesh.color_attributes
+    attribute = attributes.active_color or (attributes[0] if len(attributes) else None)
+    n_tris = len(mesh.loop_triangles)
+    if attribute is None or len(attribute.data) == 0 or n_tris == 0:
+        return None
+
+    colors = np.empty(len(attribute.data) * 4, dtype=np.float32)
+    attribute.data.foreach_get("color_srgb", colors)
+    colors = np.rint(np.clip(colors, 0.0, 1.0) * 255).astype(np.uint8).reshape(-1, 4)
+
+    elements = np.empty(n_tris * 3, dtype=np.int32)
+    mesh.loop_triangles.foreach_get(
+        "vertices" if attribute.domain == "POINT" else "loops", elements
+    )
+
+    unique, inverse = np.unique(colors[elements], axis=0, return_inverse=True)
+    hex_colors = ["#%02X%02X%02X%02X" % tuple(c) for c in unique.tolist()]
+    return hex_colors, inverse.reshape(n_tris, 3)
+
+
 def write_triangles(
     mesh_element: xml.etree.ElementTree.Element,
     triangles: List[bpy.types.MeshLoopTriangle],
@@ -263,6 +292,7 @@ def write_triangles(
     support_strings: Optional[Dict[int, str]] = None,
     triangle_attributes: Optional[Dict[int, Dict[str, str]]] = None,
     triangle_attribute_face_count: Optional[int] = None,
+    vertex_color_group: Optional[tuple] = None,
 ) -> None:
     """
     Writes triangle geometry into the specified mesh element.
@@ -286,6 +316,8 @@ def write_triangles(
     :param segmentation_strings: Dict of face_index -> segmentation hash string (for PAINT mode).
     :param seam_strings: Dict of face_index -> seam segmentation hash string.
     :param support_strings: Dict of face_index -> support segmentation hash string.
+    :param vertex_color_group: ``(colorgroup_id, indices)`` to write per-vertex colors,
+        which replaces all material, texture and paint data.
     """
     debug(
         f"[write_triangles] mode={use_orca_format}, slicer={mmu_slicer_format},",
@@ -309,6 +341,20 @@ def write_triangles(
     seg_strings_written = 0
 
     if n_tris == 0:
+        return
+
+    if vertex_color_group is not None:
+        group_id, indices = vertex_color_group
+        verts = np.empty(n_tris * 3, dtype=np.int32)
+        triangles.foreach_get("vertices", verts)
+        rows = np.hstack((verts.reshape(n_tris, 3), indices)).tolist()
+        parts = ["<triangles>"]
+        parts.extend(
+            f'<triangle v1="{a}" v2="{b}" v3="{c}" pid="{group_id}" p1="{i}" p2="{j}" p3="{k}"/>'
+            for a, b, c, i, j, k in rows
+        )
+        parts.append("</triangles>")
+        _raw_geometry_cache.setdefault(id(mesh_element), {})["triangles"] = "".join(parts)
         return
 
     if (
