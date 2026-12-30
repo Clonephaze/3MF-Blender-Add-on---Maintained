@@ -129,6 +129,11 @@ Use **Standard 3MF** when you need a clean spec-compliant file for general tools
 
 Use **Auto** or **Paint Segmentation** when targeting slicers with object/face colors or painted filament regions.
 
+Tick **Vertex Colors** to export each mesh's active color attribute as per-vertex colors (3MF Materials extension). Importing such a file back into Blender restores the color attribute automatically, with its name, domain and type (colors are stored with 8 bits per channel). The **Color Groups** import option can also read color groups from other programs as vertex colors, or keep them as materials.
+This writes standard 3MF and works with **Auto** and **Standard 3MF**, not Paint Segmentation. Materials and vertex colors
+are both stored: a triangle with a material references the pair through `m:multiproperties`. Viewers normally draw opaque
+vertex colors over the material or texture, and slicers may ignore them.
+
 That includes both workflows the add-on supports:
 
 - a simple per-object or per-face material color workflow

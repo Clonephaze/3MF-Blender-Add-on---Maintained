@@ -864,6 +864,32 @@ def apply_triangle_sets(
 # apply_uv_coordinates
 # ---------------------------------------------------------------------------
 
+def apply_vertex_colors(
+    mesh: bpy.types.Mesh,
+    resource_object: ResourceObject,
+) -> None:
+    """Restore the exported color attribute; faces without colors stay white."""
+    if not resource_object.corner_colors:
+        return
+
+    group = next(iter(resource_object.corner_colors.values()))[0]
+    colors = np.ones((len(mesh.loops), 4), dtype=np.float32)
+    for face, (_group, corners) in resource_object.corner_colors.items():
+        colors[face * 3:face * 3 + 3] = corners
+
+    if group.domain == "POINT":
+        vertices = np.empty(len(mesh.loops), dtype=np.int32)
+        mesh.loops.foreach_get("vertex_index", vertices)
+        point_colors = np.ones((len(mesh.vertices), 4), dtype=np.float32)
+        point_colors[vertices] = colors
+        colors = point_colors
+
+    attribute = mesh.color_attributes.new(group.name, group.data_type, group.domain)
+    attribute.data.foreach_set("color_srgb", colors.ravel())
+    mesh.color_attributes.active_color = attribute
+    mesh.color_attributes.render_color_index = mesh.color_attributes.active_color_index
+
+
 def apply_uv_coordinates(
     mesh: bpy.types.Mesh,
     resource_object: ResourceObject,

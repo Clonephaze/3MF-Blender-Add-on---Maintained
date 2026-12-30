@@ -146,6 +146,17 @@ class Import3MF(bpy.types.Operator, bpy_extras.io_utils.ImportHelper):
                     "Prevents material duplication when re-importing edited files",
         default=True,
     )
+    color_groups: bpy.props.EnumProperty(
+        name="Color Groups",
+        description="How to import color groups, which hold vertex colors or face colors",
+        items=[
+            ("AUTO", "Auto",
+             "Vertex colors for files this add-on exported them to, otherwise materials"),
+            ("VERTEX_COLORS", "Vertex Colors", "Import as a color attribute"),
+            ("MATERIALS", "Materials", "Import as one material per color"),
+        ],
+        default="AUTO",
+    )
     import_location: bpy.props.EnumProperty(
         name="Location",
         description="Where to place imported objects in the scene",
@@ -257,6 +268,9 @@ class Import3MF(bpy.types.Operator, bpy_extras.io_utils.ImportHelper):
         box = layout.box()
         box.label(text="Import Options:", icon="IMPORT")
         box.prop(self, "import_materials")
+        colors_row = box.row()
+        colors_row.enabled = self.import_materials == "MATERIALS"
+        colors_row.prop(self, "color_groups")
         box.prop(self, "reuse_materials")
 
         layout.separator()
@@ -422,6 +436,7 @@ class Import3MF(bpy.types.Operator, bpy_extras.io_utils.ImportHelper):
             global_scale=self.global_scale,
             import_materials=self.import_materials,
             reuse_materials=self.reuse_materials,
+            color_groups=self.color_groups,
             import_location=self.import_location,
             origin_to_geometry=self.origin_to_geometry,
             grid_spacing=self.grid_spacing,

@@ -31,6 +31,7 @@ __all__ = [
     "ResourceMultiproperties",
     "ResourcePBRTextureDisplay",
     "ResourceColorgroup",
+    "VertexColorGroup",
     "ResourcePBRDisplayProps",
 ]
 
@@ -46,6 +47,7 @@ class ResourceObject:
     metadata: object = None  # Metadata instance
     triangle_sets: Optional[dict] = None
     triangle_uvs: Optional[dict] = None
+    corner_colors: Optional[Dict[int, tuple]] = None  # Face index -> (group, 3 sRGB colors)
     segmentation_strings: Optional[dict] = None
     seam_strings: Optional[dict] = None
     support_strings: Optional[dict] = None
@@ -159,6 +161,16 @@ class ResourcePBRTextureDisplay:
     secondary_texid: Optional[str] = None
     basecolor_texid: Optional[str] = None
     factors: Dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class VertexColorGroup:
+    """A colorgroup that restores a mesh color attribute on import."""
+
+    colors: List[tuple]  # sRGB RGBA
+    name: str
+    domain: str  # "POINT" | "CORNER"
+    data_type: str  # "BYTE_COLOR" | "FLOAT_COLOR"
 
 
 @dataclass

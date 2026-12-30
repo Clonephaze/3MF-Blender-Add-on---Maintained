@@ -36,6 +36,7 @@ from ..common.types import (
     ResourcePBRTextureDisplay,
     ResourceColorgroup,
     ResourcePBRDisplayProps,
+    VertexColorGroup,
 )
 
 if TYPE_CHECKING:
@@ -55,6 +56,9 @@ class ImportOptions:
     global_scale: float = 1.0
     import_materials: str = "MATERIALS"  # "MATERIALS" | "PAINT" | "NONE"
     reuse_materials: bool = True
+    # <m:colorgroup> handling in MATERIALS mode: "AUTO" | "VERTEX_COLORS" | "MATERIALS".
+    # AUTO reads groups this add-on wrote from a color attribute as vertex colors.
+    color_groups: str = "AUTO"
     import_location: str = "KEEP"  # "ORIGIN" | "CURSOR" | "KEEP" | "GRID"
     origin_to_geometry: str = "KEEP"  # "KEEP" | "CENTER" | "BOTTOM"
     grid_spacing: float = 0.1
@@ -99,6 +103,8 @@ class ImportContext:
     resource_colorgroups: Dict[str, ResourceColorgroup] = field(default_factory=dict)
     resource_pbr_display_props: Dict[str, ResourcePBRDisplayProps] = field(default_factory=dict)
     object_passthrough_pids: Dict[str, str] = field(default_factory=dict)
+    # Colorgroups that restore a color attribute, by resource ID.
+    vertex_colorgroups: Dict[str, VertexColorGroup] = field(default_factory=dict)
 
     # --- Component instance cache (for linked-duplicate detection) ----------
     component_instance_cache: Dict[

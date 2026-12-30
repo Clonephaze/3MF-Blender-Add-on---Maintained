@@ -116,6 +116,8 @@ TEXTURE_OPC_MIMETYPE: str = (  # OPC content type for 3MF texture parts ([Conten
 
 # Constants in the 3D model file.
 MODEL_NAMESPACE: str = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+# This add-on's attributes on <m:colorgroup>: the color attribute the group came from.
+VERTEX_COLOR_NAMESPACE: str = "https://github.com/Clonephaze/3MF-Blender-Add-on---Maintained/vertexcolors"
 SLIC3RPE_NAMESPACE: str = (
     "http://schemas.slic3r.org/3mf/2017/06"  # PrusaSlicer/Slic3r vendor extension
 )

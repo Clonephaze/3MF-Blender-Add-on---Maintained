@@ -612,6 +612,7 @@ def import_3mf(
     global_scale: float = 1.0,
     import_materials: str = "MATERIALS",
     reuse_materials: bool = True,
+    color_groups: str = "AUTO",
     import_location: str = "KEEP",
     origin_to_geometry: str = "KEEP",
     grid_spacing: float = 0.1,
@@ -636,6 +637,8 @@ def import_3mf(
     :param global_scale: Scale multiplier (default 1.0).
     :param import_materials: ``"MATERIALS"`` | ``"PAINT"`` | ``"NONE"``.
     :param reuse_materials: Reuse existing Blender materials by name/color.
+    :param color_groups: ``"AUTO"`` | ``"VERTEX_COLORS"`` | ``"MATERIALS"``.
+        ``"AUTO"`` restores vertex colors this add-on exported.
     :param import_location: ``"ORIGIN"`` | ``"CURSOR"`` | ``"KEEP"`` | ``"GRID"``.
     :param origin_to_geometry: ``"KEEP"`` | ``"CENTER"`` | ``"BOTTOM"``.
     :param grid_spacing: Spacing between objects in grid layout mode.
@@ -698,6 +701,7 @@ def import_3mf(
         global_scale=global_scale,
         import_materials=import_materials,
         reuse_materials=reuse_materials,
+        color_groups=color_groups,
         import_location=import_location,
         origin_to_geometry=origin_to_geometry,
         grid_spacing=grid_spacing,
@@ -960,6 +964,7 @@ def export_3mf(
     compression_level: int = 3,
     use_orca_format: str = "AUTO",
     use_components: bool = True,
+    export_vertex_colors: bool = False,
     flatten_hierarchy: bool = False,
     mmu_slicer_format: str = "ORCA",
     subdivision_depth: int = 7,
@@ -1006,6 +1011,9 @@ def export_3mf(
         select Orca in ``AUTO``; explicit Standard and Prusa exports warn
         when those settings are ignored.
     :param use_components: Use component instances for linked duplicates.
+    :param export_vertex_colors: Write the active color attribute as per-vertex
+        colors, alongside materials.  Uses the spec-compliant StandardExporter;
+        ignored when *use_orca_format* is ``"PAINT"``.
     :param flatten_hierarchy: When *True*, child meshes parented to an Empty
         are written directly as top-level build items with their combined
         world transform instead of wrapped in a component container.  Some
@@ -1141,6 +1149,7 @@ def export_3mf(
         compression_level=compression_level,
         use_orca_format=use_orca_format,
         use_components=use_components,
+        export_vertex_colors=export_vertex_colors,
         flatten_hierarchy=flatten_hierarchy,
         mmu_slicer_format=mmu_slicer_format,
         subdivision_depth=subdivision_depth,
@@ -1267,6 +1276,9 @@ def export_3mf(
     try:  # must keep _pw.finish() in finally
         try:
             has_mixed_slots = has_stashed_mixed_filaments()
+            if export_vertex_colors and use_orca_format != "PAINT":
+                # Per-vertex colors only exist in spec-compliant output.
+                use_orca_format = ctx.options.use_orca_format = "STANDARD"
             if use_orca_format == "PAINT":
                 if mmu_slicer_format == "ORCA":
                     exporter = OrcaExporter(ctx)
