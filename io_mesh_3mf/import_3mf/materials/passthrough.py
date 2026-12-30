@@ -113,8 +113,12 @@ def read_multiproperties(op, root, material_ns: Dict[str, str]) -> None:
         blendmethods = multi_item.attrib.get("blendmethods")
 
         multis = []
-        # Note: <multi> elements are in the core namespace, not materials namespace
-        for m_item in multi_item.iterfind("./3mf:multi", {**MODEL_NAMESPACES, **material_ns}):
+        # The spec puts <multi> in the materials namespace; some files (including
+        # ones this add-on wrote on passthrough) have it in the core namespace.
+        multi_tags = {f"{{{material_ns['m']}}}multi", f"{{{MODEL_NAMESPACES['3mf']}}}multi"}
+        for m_item in multi_item:
+            if m_item.tag not in multi_tags:
+                continue
             pindices = m_item.attrib.get("pindices", "")
             multis.append({"pindices": pindices})
 

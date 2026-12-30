@@ -116,6 +116,26 @@ class VertexColorExportTests(Blender3mfTestCase):
                 )
                 self.assertEqual(resources[colors_id][color].get("color"), expected)
 
+    def test_reimport_keeps_materials(self):
+        cube = self.add_cube("POINT")
+        for name, color in (("First", (0.8, 0.8, 0.8, 1.0)), ("Second", (0.0, 0.0, 0.8, 1.0))):
+            material = bpy.data.materials.new(name)
+            # Distinct colors, or the importer reuses one material for both.
+            material.use_nodes = True
+            material.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = color
+            cube.data.materials.append(material)
+        for polygon in cube.data.polygons:
+            polygon.material_index = polygon.index % 2
+        names = [cube.data.materials[p.material_index].name for p in cube.data.polygons]
+        self.export(export_vertex_colors=True)
+
+        bpy.data.batch_remove(list(bpy.data.objects) + list(bpy.data.materials))
+        bpy.ops.import_mesh.threemf(filepath=str(self.temp_file))
+        mesh = next(o for o in bpy.context.scene.objects if o.type == "MESH").data
+        imported = [mesh.materials[p.material_index].name for p in mesh.polygons]
+        # The importer triangulates the six quads.
+        self.assertEqual(sorted(imported), sorted(names * 2))
+
     def test_textured_material_keeps_texture_coordinates(self):
         cube = self.add_cube("POINT")
         material = self.create_red_material()
