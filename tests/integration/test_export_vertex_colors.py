@@ -2,6 +2,7 @@
 Integration tests for per-vertex color export (``export_vertex_colors``).
 """
 
+import re
 import unittest
 import zipfile
 import xml.etree.ElementTree as ET
@@ -192,6 +193,41 @@ class VertexColorExportTests(Blender3mfTestCase):
         root = self.export(export_vertex_colors=True)
         self.assertEqual(len(root.findall("c:resources/m:colorgroup", NS)), 1)
         self.assertEqual(len(root.findall("c:resources/m:multiproperties", NS)), 1)
+
+    def import_colors(self, mode, tagged):
+        """Import an exported cube, optionally untagged as another program would write it."""
+        self.add_cube("POINT", "FLOAT_COLOR")
+        self.export(export_vertex_colors=True)
+        if not tagged:
+            with zipfile.ZipFile(self.temp_file) as archive:
+                files = {name: archive.read(name) for name in archive.namelist()}
+            model = files["3D/3dmodel.model"].decode()
+            model, count = re.subn(r' [\w]+:(attribute|domain|type)="[^"]*"', "", model)
+            self.assertEqual(count, 3)
+            files["3D/3dmodel.model"] = model.encode()
+            with zipfile.ZipFile(self.temp_file, "w") as archive:
+                for name, data in files.items():
+                    archive.writestr(name, data)
+        bpy.data.batch_remove(list(bpy.data.objects) + list(bpy.data.meshes) + list(bpy.data.materials))
+        import_3mf(str(self.temp_file), color_groups=mode)
+        mesh = next(o for o in bpy.context.scene.objects if o.type == "MESH").data
+        attributes = [(a.name, a.domain, a.data_type) for a in mesh.color_attributes]
+        return attributes, len(mesh.materials)
+
+    def test_color_groups_modes(self):
+        tagged = [("Col", "POINT", "FLOAT_COLOR")]
+        plain = [("Color", "CORNER", "BYTE_COLOR")]
+        for mode, is_tagged, attributes, materials in (
+            ("AUTO", True, tagged, 0),
+            ("AUTO", False, [], 2),
+            ("VERTEX_COLORS", True, tagged, 0),
+            ("VERTEX_COLORS", False, plain, 0),
+            ("MATERIALS", True, [], 2),
+            ("MATERIALS", False, [], 2),
+        ):
+            with self.subTest(mode=mode, tagged=is_tagged):
+                bpy.data.batch_remove(list(bpy.data.objects) + list(bpy.data.meshes))
+                self.assertEqual(self.import_colors(mode, is_tagged), (attributes, materials))
 
     def test_textured_material_keeps_texture_coordinates(self):
         cube = self.add_cube("POINT")

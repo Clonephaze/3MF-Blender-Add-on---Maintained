@@ -379,6 +379,7 @@ def _keeps_passthrough(ctx: "ImportContext", pid: str) -> bool:
     layers = ctx.resource_multiproperties[pid].pids.split()
     return not any(layer in ctx.vertex_colorgroups for layer in layers)
 
+
 def _handle_paint_code(
     ctx: "ImportContext",
     paint_code: str,

@@ -336,11 +336,18 @@ def _read_colorgroups(op, root, material_ns: dict, display_properties: dict) -> 
             op.safe_report({"WARNING"}, f"Duplicate material ID: {colorgroup_id}")
             continue
 
-        # A colorgroup our exporter wrote from a color attribute goes back onto the mesh:
-        # no materials, no size limit and no passthrough.
+        # Vertex colors go onto the mesh: no materials, no size limit and no passthrough.
+        # Our exporter tags the groups it wrote from a color attribute.
         name = colorgroup_item.attrib.get(f"{{{VERTEX_COLOR_NAMESPACE}}}attribute")
         options = getattr(op, "options", None)
-        if name is not None and options is not None and options.import_materials == "MATERIALS":
+        if (
+            options is not None
+            and options.import_materials == "MATERIALS"
+            and (
+                options.color_groups == "VERTEX_COLORS"
+                or (options.color_groups == "AUTO" and name is not None)
+            )
+        ):
             domain = colorgroup_item.attrib.get(f"{{{VERTEX_COLOR_NAMESPACE}}}domain")
             data_type = colorgroup_item.attrib.get(f"{{{VERTEX_COLOR_NAMESPACE}}}type")
             op.vertex_colorgroups[colorgroup_id] = VertexColorGroup(
@@ -348,7 +355,7 @@ def _read_colorgroups(op, root, material_ns: dict, display_properties: dict) -> 
                     _parse_srgb(color.attrib.get("color"))
                     for color in colorgroup_item.iterfind("./m:color", material_ns)
                 ],
-                name=name,
+                name=name or "Color",
                 domain=domain if domain in ("POINT", "CORNER") else "CORNER",
                 data_type=data_type if data_type in ("BYTE_COLOR", "FLOAT_COLOR") else "BYTE_COLOR",
             )

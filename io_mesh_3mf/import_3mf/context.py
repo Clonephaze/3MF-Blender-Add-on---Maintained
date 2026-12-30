@@ -56,6 +56,9 @@ class ImportOptions:
     global_scale: float = 1.0
     import_materials: str = "MATERIALS"  # "MATERIALS" | "PAINT" | "NONE"
     reuse_materials: bool = True
+    # <m:colorgroup> handling in MATERIALS mode: "AUTO" | "VERTEX_COLORS" | "MATERIALS".
+    # AUTO reads groups this add-on wrote from a color attribute as vertex colors.
+    color_groups: str = "AUTO"
     import_location: str = "KEEP"  # "ORIGIN" | "CURSOR" | "KEEP" | "GRID"
     origin_to_geometry: str = "KEEP"  # "KEEP" | "CENTER" | "BOTTOM"
     grid_spacing: float = 0.1
