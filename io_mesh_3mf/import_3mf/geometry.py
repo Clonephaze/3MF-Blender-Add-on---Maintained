@@ -273,7 +273,7 @@ def read_triangles(
                         material, uvs = _resolve_multiproperties_material(
                             ctx, pid, p1, p2, p3, default_material
                         )
-                    elif p1 is not None:
+                    elif p1 is not None and pid not in ctx.vertex_colorgroups:
                         material = _resolve_standard_material(
                             ctx, pid, p1, default_material
                         )

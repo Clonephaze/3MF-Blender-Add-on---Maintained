@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 import bpy
 
-from io_mesh_3mf.api import export_3mf
+from io_mesh_3mf.api import export_3mf, import_3mf
 from test_base import Blender3mfTestCase
 
 NS = {
@@ -164,6 +164,8 @@ class VertexColorExportTests(Blender3mfTestCase):
         expected = self.corner_values(cube)
         imported = self.round_trip()
         mesh = imported.data
+        warnings = [w for w in import_3mf(str(self.temp_file)).warnings if "is missing" in w]
+        self.assertEqual(warnings, [])
         attribute = mesh.color_attributes.active_color
         self.assertEqual((attribute.name, attribute.domain, attribute.data_type), ("Col", domain, data_type))
         self.assertEqual(self.corner_values(imported), expected)
