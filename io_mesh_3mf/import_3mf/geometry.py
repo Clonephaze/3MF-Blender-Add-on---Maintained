@@ -110,6 +110,7 @@ def read_triangles(
     object_id: Optional[str] = None,
     *,
     paint_only: bool = False,
+    corner_colors: Optional[Dict[int, tuple]] = None,
 ) -> Tuple[
     List[Tuple[int, int, int]],
     List[Optional[ResourceMaterial]],
@@ -136,6 +137,8 @@ def read_triangles(
     :param object_id: Object ID for default-extruder lookup.
     :param paint_only: If ``True``, skip texture-group / multiproperties handling
         (used for external model objects that only carry ``paint_color``).
+    :param corner_colors: Filled with face index → ``(VertexColorGroup, corner colors)``
+        for faces that have vertex colors.
     :return: ``(triangles, materials, triangle_uvs, vertex_list,
         segmentation_strings, seam_strings, support_strings, default_extruder,
         triangle_attributes)``
@@ -281,6 +284,13 @@ def read_triangles(
             else:
                 material = default_material
 
+            if corner_colors is not None and ctx.vertex_colorgroups:
+                if p1 is None and "pid" not in attrib:
+                    p1 = object_node.attrib.get("pindex")
+                colors = _corner_colors(ctx, pid, p1, p2, p3)
+                if colors:
+                    corner_colors[len(vertices)] = colors
+
             vertices.append((v1, v2, v3))
             materials.append(material)
             triangle_uvs.append(uvs)
@@ -327,6 +337,47 @@ def read_triangles(
 # ---------------------------------------------------------------------------
 # Private helpers for read_triangles
 # ---------------------------------------------------------------------------
+
+def _corner_colors(
+    ctx: "ImportContext",
+    pid: Optional[str],
+    p1: Optional[str],
+    p2: Optional[str],
+    p3: Optional[str],
+) -> Optional[tuple]:
+    """Vertex color group and corner colors of a triangle, directly or as a layer."""
+    if pid is None or p1 is None:
+        return None
+    try:
+        indices = [int(p) if p is not None else int(p1) for p in (p1, p2, p3)]
+        if min(indices) < 0:
+            return None
+        if pid in ctx.vertex_colorgroups:
+            group = ctx.vertex_colorgroups[pid]
+            return group, tuple(group.colors[i] for i in indices)
+        multiprop = ctx.resource_multiproperties.get(pid)
+        if multiprop is None:
+            return None
+        for layer, layer_pid in enumerate(multiprop.pids.split()):
+            group = ctx.vertex_colorgroups.get(layer_pid)
+            if group is None:
+                continue
+            corners = []
+            for i in indices:
+                if i < 0:
+                    return None
+                pindices = multiprop.multis[i]["pindices"].split()
+                corners.append(group.colors[int(pindices[layer]) if layer < len(pindices) else 0])
+            return group, tuple(corners)
+    except (ValueError, IndexError):
+        warn(f"Invalid color reference: pid={pid} p1={p1} p2={p2} p3={p3}")
+    return None
+
+
+def _keeps_passthrough(ctx: "ImportContext", pid: str) -> bool:
+    """``False`` for multiproperties whose colors are imported as vertex colors."""
+    layers = ctx.resource_multiproperties[pid].pids.split()
+    return not any(layer in ctx.vertex_colorgroups for layer in layers)
 
 def _handle_paint_code(
     ctx: "ImportContext",
@@ -686,9 +737,10 @@ def read_objects(
 
         if pid is not None and pindex is not None:
             if pid in ctx.resource_multiproperties:
-                ctx.object_passthrough_pids[objectid] = pid
-                debug(f"Object {objectid} references multiproperties pid={pid}")
-            else:
+                if _keeps_passthrough(ctx, pid):
+                    ctx.object_passthrough_pids[objectid] = pid
+                    debug(f"Object {objectid} references multiproperties pid={pid}")
+            elif pid not in ctx.vertex_colorgroups:
                 try:
                     index = int(pindex)
                     material = ctx.resource_materials[pid][index]
@@ -721,6 +773,7 @@ def read_objects(
 
         verts = read_vertices(ctx, object_node)
         _t_tri = _time.perf_counter()
+        corner_colors: Dict[int, tuple] = {}
         (
             triangles,
             mats,
@@ -731,7 +784,9 @@ def read_objects(
             support_strings,
             default_extruder,
             triangle_attributes,
-        ) = read_triangles(ctx, object_node, material, pid, verts, objectid)
+        ) = read_triangles(
+            ctx, object_node, material, pid, verts, objectid, corner_colors=corner_colors
+        )
         _tri_elapsed = _time.perf_counter() - _t_tri
         _total_verts += len(verts)
         _total_tris += len(triangles)
@@ -746,7 +801,11 @@ def read_objects(
                 "./3mf:mesh/3mf:triangles/3mf:triangle", MODEL_NAMESPACES
             ):
                 tri_pid = tri_node.attrib.get("pid")
-                if tri_pid and tri_pid in ctx.resource_multiproperties:
+                if (
+                    tri_pid
+                    and tri_pid in ctx.resource_multiproperties
+                    and _keeps_passthrough(ctx, tri_pid)
+                ):
                     ctx.object_passthrough_pids[objectid] = tri_pid
                     debug(f"Object {objectid} has triangle-level multiproperties pid={tri_pid}")
                     break
@@ -799,6 +858,7 @@ def read_objects(
             metadata=metadata,
             triangle_sets=triangle_sets,
             triangle_uvs=triangle_uvs if has_uvs else None,
+            corner_colors=corner_colors or None,
             segmentation_strings=segmentation_strings if segmentation_strings else None,
             seam_strings=seam_strings if seam_strings else None,
             support_strings=support_strings if support_strings else None,

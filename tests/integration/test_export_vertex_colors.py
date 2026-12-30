@@ -136,6 +136,61 @@ class VertexColorExportTests(Blender3mfTestCase):
         # The importer triangulates the six quads.
         self.assertEqual(sorted(imported), sorted(names * 2))
 
+    def round_trip(self):
+        """Export, clear the data, import and return the imported mesh."""
+        self.export(export_vertex_colors=True)
+        bpy.data.batch_remove(list(bpy.data.objects) + list(bpy.data.meshes) + list(bpy.data.materials))
+        bpy.ops.import_mesh.threemf(filepath=str(self.temp_file))
+        return next(o for o in bpy.context.scene.objects if o.type == "MESH")
+
+    def corner_values(self, obj):
+        """Sorted (position, color) of every triangle corner; export moves models to the bed."""
+        bpy.context.view_layer.update()
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        attribute = mesh.color_attributes.active_color
+        points = [obj.matrix_world @ vertex.co for vertex in mesh.vertices]
+        lowest = [min(point[axis] for point in points) for axis in range(3)]
+        values = []
+        for triangle in mesh.loop_triangles:
+            for vertex, loop in zip(triangle.vertices, triangle.loops):
+                element = attribute.data[vertex if attribute.domain == "POINT" else loop]
+                position = tuple(round(v - low, 4) for v, low in zip(points[vertex], lowest))
+                values.append((position, tuple(round(c * 255) for c in element.color_srgb)))
+        return sorted(values)
+
+    def assert_restored(self, domain, data_type):
+        cube = self.add_cube(domain, data_type)
+        expected = self.corner_values(cube)
+        imported = self.round_trip()
+        mesh = imported.data
+        attribute = mesh.color_attributes.active_color
+        self.assertEqual((attribute.name, attribute.domain, attribute.data_type), ("Col", domain, data_type))
+        self.assertEqual(self.corner_values(imported), expected)
+        self.assertEqual(len(mesh.materials), 0)
+        self.assertNotIn("3mf_colorgroups", bpy.context.scene)
+
+    def test_reimport_restores_point_colors(self):
+        self.assert_restored("POINT", "FLOAT_COLOR")
+
+    def test_reimport_restores_corner_colors(self):
+        self.assert_restored("CORNER", "BYTE_COLOR")
+
+    def test_reimport_restores_colors_with_materials(self):
+        cube = self.add_cube("POINT")
+        cube.data.materials.append(bpy.data.materials.new("Kept"))
+        expected = self.corner_values(cube)
+        imported = self.round_trip()
+        mesh = imported.data
+        self.assertEqual(self.corner_values(imported), expected)
+        self.assertEqual([m.name for m in mesh.materials], ["Kept"])
+        self.assertNotIn("3mf_passthrough_pid", mesh)
+
+        # A second export must not carry the first one's color resources along.
+        root = self.export(export_vertex_colors=True)
+        self.assertEqual(len(root.findall("c:resources/m:colorgroup", NS)), 1)
+        self.assertEqual(len(root.findall("c:resources/m:multiproperties", NS)), 1)
+
     def test_textured_material_keeps_texture_coordinates(self):
         cube = self.add_cube("POINT")
         material = self.create_red_material()

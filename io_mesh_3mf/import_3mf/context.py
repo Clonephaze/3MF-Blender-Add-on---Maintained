@@ -36,6 +36,7 @@ from ..common.types import (
     ResourcePBRTextureDisplay,
     ResourceColorgroup,
     ResourcePBRDisplayProps,
+    VertexColorGroup,
 )
 
 if TYPE_CHECKING:
@@ -99,6 +100,8 @@ class ImportContext:
     resource_colorgroups: Dict[str, ResourceColorgroup] = field(default_factory=dict)
     resource_pbr_display_props: Dict[str, ResourcePBRDisplayProps] = field(default_factory=dict)
     object_passthrough_pids: Dict[str, str] = field(default_factory=dict)
+    # Colorgroups that restore a color attribute, by resource ID.
+    vertex_colorgroups: Dict[str, VertexColorGroup] = field(default_factory=dict)
 
     # --- Component instance cache (for linked-duplicate detection) ----------
     component_instance_cache: Dict[

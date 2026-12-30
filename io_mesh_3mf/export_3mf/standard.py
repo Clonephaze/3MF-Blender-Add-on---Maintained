@@ -31,7 +31,7 @@ from typing import List, Set, Tuple, TYPE_CHECKING
 import bpy
 import mathutils
 
-from ..common.constants import MODEL_NAMESPACE, MODEL_LOCATION
+from ..common.constants import MODEL_NAMESPACE, MODEL_LOCATION, VERTEX_COLOR_NAMESPACE
 from ..common.extensions import TRIANGLE_SETS_EXTENSION, MATERIALS_EXTENSION
 from ..common.logging import debug, timing_debug, warn
 from ..common.metadata import Metadata
@@ -769,8 +769,18 @@ class StandardExporter(BaseExporter):
 
         group_id = allocate_id()
         namespace = MATERIALS_EXTENSION.namespace
+        # Lets the importer restore the color attribute instead of making materials.
+        attributes = mesh.color_attributes
+        source = attributes.active_color or attributes[0]
+        xml.etree.ElementTree.register_namespace("threemfio", VERTEX_COLOR_NAMESPACE)
         group = xml.etree.ElementTree.Element(
-            f"{{{namespace}}}colorgroup", {"id": str(group_id)}
+            f"{{{namespace}}}colorgroup",
+            {
+                "id": str(group_id),
+                f"{{{VERTEX_COLOR_NAMESPACE}}}attribute": source.name,
+                f"{{{VERTEX_COLOR_NAMESPACE}}}domain": source.domain,
+                f"{{{VERTEX_COLOR_NAMESPACE}}}type": source.data_type,
+            },
         )
         for color in hex_colors:
             xml.etree.ElementTree.SubElement(

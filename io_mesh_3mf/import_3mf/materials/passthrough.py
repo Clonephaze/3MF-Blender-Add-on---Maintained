@@ -178,7 +178,10 @@ def store_passthrough_materials(op) -> None:
     # Store multiproperties
     if op.resource_multiproperties:
         multiprops_data = {}
+        imported_colors = getattr(op, "vertex_colorgroups", {})
         for mp_id, mp in op.resource_multiproperties.items():
+            if any(pid in imported_colors for pid in mp.pids.split()):
+                continue  # the exporter writes these again from the color attribute
             multiprops_data[mp_id] = {
                 "pids": mp.pids,
                 "blendmethods": mp.blendmethods,

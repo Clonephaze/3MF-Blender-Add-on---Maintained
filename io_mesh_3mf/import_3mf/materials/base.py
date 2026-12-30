@@ -297,6 +297,19 @@ def read_materials(op, root, material_ns: dict, display_properties: dict) -> Non
     _read_colorgroups(op, root, material_ns, display_properties)
 
 
+def _parse_srgb(color: Optional[str]) -> tuple:
+    """``#RRGGBB[AA]`` as sRGB floats; white if invalid, so later indices stay aligned."""
+    digits = (color or "").lstrip("#")
+    try:
+        if len(digits) not in (6, 8):
+            raise ValueError
+        channels = [int(digits[i:i + 2], 16) / 255 for i in range(0, len(digits), 2)]
+    except ValueError:
+        warn(f"Invalid color: {color}")
+        return (1.0, 1.0, 1.0, 1.0)
+    return tuple(channels + [1.0])[:4]
+
+
 def _read_colorgroups(op, root, material_ns: dict, display_properties: dict) -> None:
     """
     Read colorgroup elements from the 3MF document.
@@ -307,7 +320,8 @@ def _read_colorgroups(op, root, material_ns: dict, display_properties: dict) -> 
     :param display_properties: Parsed PBR display properties lookup.
     """
     from ...common.constants import MODEL_NAMESPACES
-    from ...common.types import ResourceMaterial, ResourceColorgroup
+    from ...common.constants import VERTEX_COLOR_NAMESPACE
+    from ...common.types import ResourceMaterial, ResourceColorgroup, VertexColorGroup
 
     for colorgroup_item in root.iterfind("./3mf:resources/m:colorgroup", {**MODEL_NAMESPACES, **material_ns}):
         try:
@@ -320,6 +334,24 @@ def _read_colorgroups(op, root, material_ns: dict, display_properties: dict) -> 
         if colorgroup_id in op.resource_materials:
             warn(f"Duplicate material ID: {colorgroup_id}")
             op.safe_report({"WARNING"}, f"Duplicate material ID: {colorgroup_id}")
+            continue
+
+        # A colorgroup our exporter wrote from a color attribute goes back onto the mesh:
+        # no materials, no size limit and no passthrough.
+        name = colorgroup_item.attrib.get(f"{{{VERTEX_COLOR_NAMESPACE}}}attribute")
+        options = getattr(op, "options", None)
+        if name is not None and options is not None and options.import_materials == "MATERIALS":
+            domain = colorgroup_item.attrib.get(f"{{{VERTEX_COLOR_NAMESPACE}}}domain")
+            data_type = colorgroup_item.attrib.get(f"{{{VERTEX_COLOR_NAMESPACE}}}type")
+            op.vertex_colorgroups[colorgroup_id] = VertexColorGroup(
+                colors=[
+                    _parse_srgb(color.attrib.get("color"))
+                    for color in colorgroup_item.iterfind("./m:color", material_ns)
+                ],
+                name=name,
+                domain=domain if domain in ("POINT", "CORNER") else "CORNER",
+                data_type=data_type if data_type in ("BYTE_COLOR", "FLOAT_COLOR") else "BYTE_COLOR",
+            )
             continue
 
         display_props_id = colorgroup_item.attrib.get("displaypropertiesid")
